@@ -5,19 +5,23 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .models import FileReport
-from .reader import read_local
+from .reader import FileInfo, read_local
 from .rules import Config, lint
 from .summary import summarize
 
 
 def lint_path(path: str | Path, cfg: Config = Config()) -> FileReport:
     """Lint one local file; failures are captured in the report, not raised."""
-    report = FileReport(path=str(path))
     try:
         info = read_local(path)
     except Exception as exc:  # unreadable or not a Parquet file
-        report.error = f"{type(exc).__name__}: {exc}"
-        return report
+        return FileReport(path=str(path), error=f"{type(exc).__name__}: {exc}")
+    return lint_info(info, cfg)
+
+
+def lint_info(info: FileInfo, cfg: Config = Config()) -> FileReport:
+    """Lint already-read footer metadata; rule failures are captured in the report."""
+    report = FileReport(path=info.path)
     md = info.metadata
     report.size = info.size
     report.num_rows = md.num_rows

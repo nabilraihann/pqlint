@@ -18,11 +18,16 @@ def main(argv: list[str] | None = None) -> int:
         from .suggest import main as suggest_main
 
         return suggest_main(argv[1:])
+    if argv and argv[0] == "view":
+        from .view import main as view_main
+
+        return view_main(argv[1:])
     parser = argparse.ArgumentParser(
         prog="pqlint",
         description="Lint Parquet files using only their footer metadata.",
         epilog="Subcommands: `pqlint compact --help` rewrites files with larger row groups and an "
-        "optional sort; `pqlint suggest-sort --help` measures which sort order makes a file smallest.",
+        "optional sort; `pqlint suggest-sort --help` measures which sort order makes a file smallest; "
+        "`pqlint view --help` writes an HTML page showing one file's footer.",
     )
     parser.add_argument("paths", nargs="+", help="Parquet files or directories")
     parser.add_argument("--json", action="store_true", help="emit JSON instead of text")

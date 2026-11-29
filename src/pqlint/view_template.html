@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pqlint view</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dc;
+  --accent: #2f6fdb; --accent-soft: #bcd3f7; --good: #1e8e4e; --warn: #c47a00; --bad: #c8372d;
+  --hint: #6b6b66;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131312; --panel: #1c1c1a; --text: #ecece8; --muted: #9a9a94; --line: #2e2e2b;
+    --accent: #6ea2ff; --accent-soft: #274a86; --good: #4cc27f; --warn: #e6a23c; --bad: #ef6b60;
+    --hint: #9a9a94;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 20px; margin: 0; word-break: break-all; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+.sub { color: var(--muted); margin-top: 2px; word-break: break-all; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-top: 16px; }
+.top { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.top .info { flex: 1 1 320px; min-width: 0; }
+.score { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  font-size: 28px; font-weight: 700; border: 6px solid var(--line); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--muted); }
+.chip b { color: var(--text); font-weight: 600; }
+.finding { border-left: 4px solid var(--hint); padding: 6px 12px; margin: 8px 0; background: var(--bg); border-radius: 0 6px 6px 0; }
+.finding.warning { border-color: var(--bad); } .finding.info { border-color: var(--warn); }
+.finding .rule { font-weight: 600; } .finding .sev { color: var(--muted); margin-left: 6px; font-size: 12px; text-transform: uppercase; }
+.finding .rec { color: var(--muted); } .finding .cols { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
+.ok { color: var(--good); }
+.err { color: var(--bad); }
+.legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap; }
+th[aria-sort] { color: var(--text); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.name { font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
+.bar { height: 8px; background: var(--accent); border-radius: 4px; min-width: 1px; }
+.bartrack { width: 110px; background: var(--line); border-radius: 4px; }
+.tag { font-size: 11px; color: var(--muted); }
+select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; max-width: 100%; }
+.note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+@media (max-width: 520px) { main { padding: 16px 16px 48px; } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script id="data" type="application/json">__PQLINT_DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+function svg(tag, attrs, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function size(n) {
+  if (n == null) return "–";
+  for (const [u, s] of [["GiB", 2 ** 30], ["MiB", 2 ** 20], ["KiB", 2 ** 10]])
+    if (n >= s) return (n / s).toFixed(2) + " " + u;
+  return n + " B";
+}
+const num = (n) => n == null ? "–" : n.toLocaleString("en-US");
+function chip(label, value) { return el("span", { class: "chip" }, label + " ", el("b", {}, value)); }
+function scoreColor(s) { return s == null ? "var(--muted)" : s >= 90 ? "var(--good)" : s >= 70 ? "var(--warn)" : "var(--bad)"; }
+
+function header() {
+  const f = D.file;
+  const score = el("div", { class: "score", style: "border-color:" + scoreColor(D.score), title: "pqlint score" },
+    D.score == null ? "–" : String(D.score));
+  score.style.color = scoreColor(D.score);
+  const chips = el("div", { class: "chips" },
+    chip("size", size(f.size)), chip("rows", num(f.rows)),
+    chip("row groups", num(f.row_groups)), chip("columns", num(D.columns.length)));
+  const info = el("div", { class: "info" }, el("h1", {}, f.name), el("div", { class: "sub" }, f.path),
+    f.created_by ? el("div", { class: "sub" }, f.created_by) : null, chips);
+  return el("section", { class: "top" }, score, info);
+}
+
+function findings() {
+  const s = el("section", {}, el("h2", {}, "Findings"));
+  if (D.error) s.append(el("div", { class: "err" }, D.error));
+  if (!D.findings.length && !D.error) s.append(el("div", { class: "ok" }, "No findings."));
+  for (const f of D.findings) {
+    const box = el("div", { class: "finding " + f.severity },
+      el("div", {}, el("span", { class: "rule" }, f.rule), el("span", { class: "sev" }, f.severity)),
+      el("div", {}, f.message), el("div", { class: "rec" }, f.recommendation));
+    if (f.columns.length) box.append(el("div", { class: "cols" }, f.columns.join(", ")));
+    s.append(box);
+  }
+  return s;
+}
+
+function rowGroups() {
+  const s = el("section", {}, el("h2", {}, "Row groups"));
+  const g = D.row_groups;
+  if (!g.length) { s.append(el("div", { class: "note" }, "No row groups.")); return s; }
+  s.append(el("div", { class: "legend" },
+    el("span", {}, el("i", { style: "background:var(--accent-soft)" }), "uncompressed"),
+    el("span", {}, el("i", { style: "background:var(--accent)" }), "compressed"),
+    el("span", {}, "dashed: thresholds of the row-group rules (shown when within range)")));
+  const W = 960, left = 44, right = 150, rowH = 18, top = 22;
+  const H = top + g.length * rowH + 6;
+  const th = D.thresholds;
+  const maxV = Math.max(...g.map((x) => x.uncompressed), 1) * 1.05;
+  const x = (v) => left + (v / maxV) * (W - left - right);
+  const c = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Row group sizes" });
+  if (th.row_group_min_bytes <= maxV) {
+    c.append(svg("line", { x1: x(th.row_group_min_bytes), x2: x(th.row_group_min_bytes), y1: top - 6, y2: H - 4, stroke: "var(--warn)", "stroke-dasharray": "4 3" }));
+    c.append(svg("text", { x: x(th.row_group_min_bytes) + 4, y: 12 }, "min " + size(th.row_group_min_bytes)));
+  }
+  if (th.row_group_max_bytes <= maxV) {
+    c.append(svg("line", { x1: x(th.row_group_max_bytes), x2: x(th.row_group_max_bytes), y1: top - 6, y2: H - 4, stroke: "var(--bad)", "stroke-dasharray": "4 3" }));
+    c.append(svg("text", { x: x(th.row_group_max_bytes) + 4, y: 12 }, "max " + size(th.row_group_max_bytes)));
+  }
+  g.forEach((r, i) => {
+    const y = top + i * rowH;
+    c.append(svg("text", { x: left - 6, y: y + 11, "text-anchor": "end" }, "#" + r.index));
+    const t = svg("rect", { x: left, y: y + 2, width: Math.max(1, x(r.uncompressed) - left), height: 12, rx: 2, fill: "var(--accent-soft)" });
+    t.append(svg("title", {}, `#${r.index}: ${num(r.rows)} rows, ${size(r.uncompressed)} uncompressed, ${size(r.compressed)} compressed`));
+    c.append(t);
+    c.append(svg("rect", { x: left, y: y + 5, width: Math.max(1, x(r.compressed) - left), height: 6, rx: 2, fill: "var(--accent)" }));
+    c.append(svg("text", { x: x(r.uncompressed) + 6, y: y + 12 }, `${num(r.rows)} rows · ${size(r.uncompressed)}`));
+  });
+  s.append(el("div", { class: "scroll" }, c));
+  const biggest = Math.max(...g.map((x) => x.uncompressed));
+  if (biggest < th.row_group_min_bytes)
+    s.append(el("div", { class: "note" }, "The largest row group (" + size(biggest) + ") is below the " + size(th.row_group_min_bytes) + " minimum, so the threshold is off the chart."));
+  return s;
+}
+
+function columns() {
+  const s = el("section", {}, el("h2", {}, "Columns"));
+  const cols = D.columns.map((c) => ({ ...c }));
+  const total = cols.reduce((a, c) => a + c.compressed, 0) || 1;
+  const spec = [
+    ["name", "Column", (c) => c.name], ["type", "Type", (c) => c.logical || c.physical],
+    ["compressed", "Compressed", (c) => c.compressed], ["uncompressed", "Uncompressed", (c) => c.uncompressed],
+    ["share", "Share", (c) => c.compressed], ["nulls", "Nulls", (c) => c.nulls == null ? -1 : c.nulls],
+    ["codec", "Codec", (c) => c.compression.join(",")], ["enc", "Encodings", (c) => c.encodings.join(",")],
+  ];
+  let key = "compressed", dir = -1;
+  const body = el("tbody"), head = el("tr");
+  const ths = spec.map(([k, label]) => {
+    const th = el("th", { scope: "col", tabindex: "0" }, label);
+    const go = () => { dir = key === k ? -dir : (k === "name" || k === "type" ? 1 : -1); key = k; draw(); };
+    th.addEventListener("click", go);
+    th.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    head.append(th); return [k, th];
+  });
+  function draw() {
+    const get = spec.find((x) => x[0] === key)[2];
+    cols.sort((a, b) => { const x = get(a), y = get(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
+    for (const [k, th] of ths) { if (k === key) th.setAttribute("aria-sort", dir > 0 ? "ascending" : "descending"); else th.removeAttribute("aria-sort"); }
+    body.replaceChildren(...cols.map((c) => {
+      const pct = (c.compressed / total) * 100;
+      return el("tr", {},
+        el("td", { class: "name" }, c.name), el("td", {}, c.logical || c.physical),
+        el("td", { class: "num" }, size(c.compressed)), el("td", { class: "num" }, size(c.uncompressed)),
+        el("td", {}, el("div", { class: "bartrack", title: pct.toFixed(1) + "%" }, el("div", { class: "bar", style: `width:${pct}%` }))),
+        el("td", { class: "num" }, c.nulls == null ? "–" : num(c.nulls)),
+        el("td", {}, c.compression.join(", ")),
+        el("td", { class: "tag" }, c.encodings.join(", ") + (c.stats ? "" : " · no stats")));
+    }));
+  }
+  draw();
+  s.append(el("div", { class: "scroll" }, el("table", {}, el("thead", {}, head), body)));
+  return s;
+}
+
+function ranges() {
+  const names = Object.keys(D.ranges);
+  const s = el("section", {}, el("h2", {}, "Min / max per row group"));
+  if (D.row_groups.length < 2 || !names.length) {
+    s.append(el("div", { class: "note" }, D.row_groups.length < 2 ? "Needs at least two row groups." : "No column has min/max statistics in every row group."));
+    return s;
+  }
+  const sort = D.findings.find((f) => f.rule === "sort-candidates");
+  const pick = el("select", { "aria-label": "Column" });
+  const first = sort && sort.columns.length ? sort.columns[0] : names[0];
+  for (const n of names) { const o = el("option", { value: n }, n); if (n === first) o.selected = true; pick.append(o); }
+  const holder = el("div", { class: "scroll" });
+  const note = el("div", { class: "note" });
+  function draw() {
+    const name = pick.value, r = D.ranges[name];
+    const W = 960, left = 44, right = 24, rowH = 16, top = 6;
+    const H = top + r.length * rowH + 20;
+    const x = (v) => left + v * (W - left - right);
+    const c = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Row group ranges for " + name });
+    r.forEach((g, i) => {
+      const y = top + i * rowH;
+      c.append(svg("text", { x: left - 6, y: y + 11, "text-anchor": "end" }, "#" + i));
+      const w = Math.max(3, x(g.hi) - x(g.lo));
+      const b = svg("rect", { x: x(g.lo), y: y + 3, width: w, height: 9, rx: 3, fill: "var(--accent)", opacity: "0.75" });
+      b.append(svg("title", {}, `#${i}: ${g.min} … ${g.max} (${num(g.rows)} rows)`));
+      c.append(b);
+    });
+    c.append(svg("line", { x1: left, x2: W - right, y1: H - 14, y2: H - 14, stroke: "var(--line)" }));
+    const lo = r.reduce((a, g) => g.lo < a.lo ? g : a, r[0]), hi = r.reduce((a, g) => g.hi > a.hi ? g : a, r[0]);
+    c.append(svg("text", { x: left, y: H - 2 }, lo.min));
+    c.append(svg("text", { x: W - right, y: H - 2, "text-anchor": "end" }, hi.max));
+    holder.replaceChildren(c);
+    const ov = sort && sort.details && sort.details[name];
+    note.textContent = ov != null
+      ? `Overlap of row group ranges: ${(ov * 100).toFixed(0)}% (sort-candidates). Less overlap means filters can skip more row groups.`
+      : "Bars that overlap heavily mean a filter on this column cannot skip many row groups.";
+  }
+  pick.addEventListener("change", draw);
+  s.append(el("div", { class: "legend" }, pick), holder, note);
+  draw();
+  return s;
+}
+
+document.getElementById("app").append(header(), findings(), rowGroups(), columns(), ranges());
+document.title = D.file.name + " · pqlint";
+</script>
+</body>
+</html>
