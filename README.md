@@ -146,6 +146,19 @@ compaction) where `dc,store` gave 50 MiB; the best order found by hand was 12.9 
 about 24 seconds there (86 s before the trials ran in parallel; `--threads 1` takes 53 s). The
 recommendation and estimated sizes do not depend on the thread count.
 
+## Viewing one file
+
+```
+uv run pqlint view data.parquet                  # writes data.pqlint.html in the current directory
+uv run pqlint view data.parquet -o report.html --open
+```
+
+Writes one self-contained HTML page (no server, no network requests, light/dark aware) from the
+footer only: score and findings, a bar per row group (uncompressed vs compressed, with the
+row-group threshold when it is within range), a sortable per-column table (sizes, share,
+nulls, codec, encodings, missing stats) and the min/max range of every row group for a chosen
+column, so overlapping row groups are visible. A single file for now; folders are refused.
+
 ## License
 
 MIT

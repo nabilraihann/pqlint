@@ -17,6 +17,7 @@ uv run pytest tests/test_rules.py::test_uncompressed   # satu tes
 uv run pqlint <file-atau-folder> [--json] [--summary-only] [--fail-under N]
 uv run pqlint compact <input...> -o <output> [--sort-by a,b:desc|auto] [--memory-limit 2G] [--threads N] [--compression-level N] [--dry-run]
 uv run pqlint suggest-sort <input...> [--start-with dc] [--sample-rows N]
+uv run pqlint view <file> [-o out.html] [--open]   # halaman HTML mandiri untuk satu file
 uv run python examples/make_demo_data.py demo   # data sintetis untuk docs/contoh-penggunaan.md
 ```
 
@@ -47,6 +48,10 @@ Alur: `cli` → `report.lint_path` → `reader.read_local` → `rules.lint`; set
 - `--sort-by auto` (`compact_cli._auto_sort`): menjalankan `suggest.suggest` (lewat modul `suggestions.suggest` agar bisa dipatch di tes) dengan kodek yang sama, menampilkan blok "Auto sort", lalu memakai urutannya (selalu ascending). Hanya berdiri sendiri (`auto,store` → `CompactError`); kolom bernama `auto` ditulis `auto:asc`; tanpa urutan yang menguntungkan → `sort_by=None` (streaming) dengan catatan; `SuggestError` → `CompactError` exit 2 (tanpa mencocokkan teks pesannya). Berjalan juga pada `--dry-run`. `--threads` compact (bucket) tidak diteruskan ke suggest (otomatis). **Temuan:** setelah `suggest`, allocator (mimalloc) masih menahan memori sampel sehingga `MemAvailable` turun (4,21 → 2,69 GiB pada file contoh) dan rencana menolak run yang sebenarnya muat; `gc.collect()` + `pa.default_memory_pool().release_unused()` mengembalikan sebagian (→ 3,48 GiB) dan diukur ulang sebelum `make_plan` (sengaja konservatif: angka sebelum suggest bisa terlalu optimistis). Terukur e2e pada file contoh: 245 → 13,55 MiB (estimasi 12,90), ~100 s total, RSS puncak 2,82 GiB (estimasi 2,95). **Keterbatasan:** `suggest-sort` sering memilih kolom pertama berkardinalitas rendah dengan satu nilai raksasa (di sini 5,7 juta baris `category`, ~2,8 GiB); bucket tidak bisa memecah satu nilai, jadi pada memori bebas ~2,7 GiB `compact` menolak (pesan `Plan.problem`). Memecah nilai raksasa lewat kolom sort kedua belum ada.
 - Penulisan lewat file sementara `.<nama>.<pid>.tmp` + verifikasi baris/skema + `os.replace`; tidak pernah menimpa input.
 - Verifikasi bawaan hanya jumlah baris dan skema. Pada file nyata 33,6 juta baris isinya juga dibandingkan penuh secara streaming (identik).
+
+## Tampilan HTML (`pqlint view`, `view.py` + `view_template.html`)
+
+Satu file, footer saja, tanpa dependensi baru (keputusan user: HTML mandiri, bukan server seperti petquar; folder belum didukung). `cli.main` mengalihkan jika argumen pertama `view`. `build_view(FileInfo)` menghasilkan dict JSON (file, skor/temuan lewat `report.lint_info`, kolom, row group, `ranges`, ambang); `render_html` menyisipkan JSON ke `view_template.html` (placeholder `__PQLINT_DATA__`). Halaman membangun semua teks lewat `textContent` dan `<` di JSON di-escape, karena nama kolom dan min/max berasal dari file yang tidak tepercaya (dites). `ranges`: angka/tanggal diskalakan linear, string/bytes berdasarkan peringkat; kolom tanpa min/max di salah satu row group dilewati. Skala grafik row group mengikuti data, bukan ambang (ambang 32 MiB membuat batang 120 KiB tak terlihat); garis ambang hanya digambar bila masuk rentang. File template harus ikut paket (diperiksa: masuk wheel). Belum ada: mode folder, tes tampilan otomatis di browser (dicek manual dengan Playwright).
 
 ## Saran urutan sort (`pqlint suggest-sort`, `suggest.py`)
 
